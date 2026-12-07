@@ -1,36 +1,43 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Nokoribite — Marketplace Flash Sale Food Rescue H-1
 
-## Getting Started
+**Nokoribite** (*#SaveOurFoods*) adalah platform *Marketplace Flash Sale Food Rescue H-1* berbasis **Self Pick-Up** yang menghubungkan gerai ritel/bakery/minimarket dengan konsumen untuk menyelamatkan makanan layak konsumsi mendekati tanggal kedaluwarsa (H-1) dengan diskon 50–70%.
 
-First, run the development server:
+---
+
+## Peta Dokumentasi Proyek
+
+| Dokumen | Lokasi | Isi Ringkas |
+| :--- | :--- | :--- |
+| **Workflow Pengembangan** | [WORKFLOW.md](file:///root/perkuliahan/semester_5/nokoribite/WORKFLOW.md) | Alur `Kirim Design -> Didevelop -> Showcase -> Sesuai? -> Terapkan` & arsitektur 4 fase |
+| **Informasi Lengkap Proyek** | [docs/PROJECT_INFO.md](file:///root/perkuliahan/semester_5/nokoribite/docs/PROJECT_INFO.md) | Tech stack, struktur direktori, sitemap, user flow per role, & skema 12 tabel DB |
+| **Dokumentasi Testing UAT** | [docs/UAT_TESTING.md](file:///root/perkuliahan/semester_5/nokoribite/docs/UAT_TESTING.md) | Panduan uji UI/UX, skenario UAT semua role, RBAC security, & lembar sign-off |
+| **Panduan Deployment** | [docs/DEPLOYMENT_CLOUDFLARE.md](file:///root/perkuliahan/semester_5/nokoribite/docs/DEPLOYMENT_CLOUDFLARE.md) | Setup & deploy ke Cloudflare Workers/Pages (OpenNext) + Cloudflare R2 |
+| **Glosarium Admin & Petugas** | [docs/GLOSSARY_ADMIN_CREW.md](file:///root/perkuliahan/semester_5/nokoribite/docs/GLOSSARY_ADMIN_CREW.md) | Penjelasan seluruh diksi & istilah di Dashboard Admin dan Crew Store |
+| **Design Tokens** | [docs/design-tokens.md](file:///root/perkuliahan/semester_5/nokoribite/docs/design-tokens.md) | Referensi warna, tipografi, & token desain |
+
+> *Ringkasan dokumen referensi/tugas terdahulu (SRS, Business Process, Figma Brief, dll.) digabungkan di [docs/ARCHIVE_SUMMARY.md](file:///root/perkuliahan/semester_5/nokoribite/docs/ARCHIVE_SUMMARY.md).*
+
+---
+
+## Quick Start Lokal
 
 ```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+# 1. Generate migrasi & seed database (jika diperlukan)
+bun run db:generate
+bun run db:seed
+
+# 2. Jalankan development server
+bun run dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Akses `http://localhost:3000` dan preview komponen di `http://localhost:3000/showcase`.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+## Perintah Penting
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
-
-## Learn More
-
-To learn more about Next.js, take a look at the following resources:
-
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
-
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
-
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+| Perintah | Deskripsi |
+| :--- | :--- |
+| `bun run dev` | Menjalankan server pengembangan Next.js |
+| `bun run lint` | Menjalankan ESLint |
+| `bun run build` | Build produksi & pengecekan TypeScript |
+| `bun run preview` | Preview lokal di runtime Cloudflare Workers (OpenNext) |
+| `bun run deploy` | Deploy ke Cloudflare menggunakan OpenNext & Wrangler |

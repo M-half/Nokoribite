@@ -1,3 +1,4 @@
+@import "./tokens.css";
 @import "tailwindcss";
 
 :root {
@@ -6,10 +7,276 @@
 }
 
 @theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
+  --font-sans: var(--font-satoshi), var(--font-inter), system-ui, sans-serif;
+  --font-satoshi: var(--font-satoshi);
+  --font-inter: var(--font-inter);
+}
+
+@theme {
+
+  /* primary (Base Tokens) */
+  --color-primary-1: var(--primary-1);
+  --color-primary-2: var(--primary-2);
+  --color-primary-3: var(--primary-3);
+  --color-primary-4: var(--primary-4);
+  --color-primary-5: var(--primary-5);
+  --color-primary-6: var(--primary-6);
+  --color-primary-7: var(--primary-7);
+  --color-primary-8: var(--primary-8);
+  --color-primary-9: var(--primary-9);
+  --color-primary-10: var(--primary-10);
+
+  /* neutral (Base Tokens) */
+  --color-neutral-1: var(--neutral-1);
+  --color-neutral-2: var(--neutral-2);
+  --color-neutral-3: var(--neutral-3);
+  --color-neutral-4: var(--neutral-4);
+  --color-neutral-5: var(--neutral-5);
+  --color-neutral-6: var(--neutral-6);
+  --color-neutral-7: var(--neutral-7);
+  --color-neutral-8: var(--neutral-8);
+  --color-neutral-9: var(--neutral-9);
+  --color-neutral-10: var(--neutral-10);
+  --color-neutral-11: var(--neutral-11);
+  --color-neutral-12: var(--neutral-12);
+  --color-neutral-13: var(--neutral-13);
+
+  /* daybreak-blue (Base Tokens) */
+  --color-daybreak-blue-1: var(--daybreak-blue-1);
+  --color-daybreak-blue-2: var(--daybreak-blue-2);
+  --color-daybreak-blue-3: var(--daybreak-blue-3);
+  --color-daybreak-blue-4: var(--daybreak-blue-4);
+  --color-daybreak-blue-5: var(--daybreak-blue-5);
+  --color-daybreak-blue-6: var(--daybreak-blue-6);
+  --color-daybreak-blue-7: var(--daybreak-blue-7);
+  --color-daybreak-blue-8: var(--daybreak-blue-8);
+  --color-daybreak-blue-9: var(--daybreak-blue-9);
+  --color-daybreak-blue-10: var(--daybreak-blue-10);
+
+  /* dust-red (Base Tokens) */
+  --color-dust-red-1: var(--dust-red-1);
+  --color-dust-red-2: var(--dust-red-2);
+  --color-dust-red-3: var(--dust-red-3);
+  --color-dust-red-4: var(--dust-red-4);
+  --color-dust-red-5: var(--dust-red-5);
+  --color-dust-red-6: var(--dust-red-6);
+  --color-dust-red-7: var(--dust-red-7);
+  --color-dust-red-8: var(--dust-red-8);
+  --color-dust-red-9: var(--dust-red-9);
+  --color-dust-red-10: var(--dust-red-10);
+
+  /* volcano (Base Tokens) */
+  --color-volcano-1: var(--volcano-1);
+  --color-volcano-2: var(--volcano-2);
+  --color-volcano-3: var(--volcano-3);
+  --color-volcano-4: var(--volcano-4);
+  --color-volcano-5: var(--volcano-5);
+  --color-volcano-6: var(--volcano-6);
+  --color-volcano-7: var(--volcano-7);
+  --color-volcano-8: var(--volcano-8);
+  --color-volcano-9: var(--volcano-9);
+  --color-volcano-10: var(--volcano-10);
+
+  /* sunset-orange (Base Tokens) */
+  --color-sunset-orange-1: var(--sunset-orange-1);
+  --color-sunset-orange-2: var(--sunset-orange-2);
+  --color-sunset-orange-3: var(--sunset-orange-3);
+  --color-sunset-orange-4: var(--sunset-orange-4);
+  --color-sunset-orange-5: var(--sunset-orange-5);
+  --color-sunset-orange-6: var(--sunset-orange-6);
+  --color-sunset-orange-7: var(--sunset-orange-7);
+  --color-sunset-orange-8: var(--sunset-orange-8);
+  --color-sunset-orange-9: var(--sunset-orange-9);
+  --color-sunset-orange-10: var(--sunset-orange-10);
+
+  /* calendula-gold (Base Tokens) */
+  --color-calendula-gold-1: var(--calendula-gold-1);
+  --color-calendula-gold-2: var(--calendula-gold-2);
+  --color-calendula-gold-3: var(--calendula-gold-3);
+  --color-calendula-gold-4: var(--calendula-gold-4);
+  --color-calendula-gold-5: var(--calendula-gold-5);
+  --color-calendula-gold-6: var(--calendula-gold-6);
+  --color-calendula-gold-7: var(--calendula-gold-7);
+  --color-calendula-gold-8: var(--calendula-gold-8);
+  --color-calendula-gold-9: var(--calendula-gold-9);
+  --color-calendula-gold-10: var(--calendula-gold-10);
+
+  /* sunrise-yellow (Base Tokens) */
+  --color-sunrise-yellow-1: var(--sunrise-yellow-1);
+  --color-sunrise-yellow-2: var(--sunrise-yellow-2);
+  --color-sunrise-yellow-3: var(--sunrise-yellow-3);
+  --color-sunrise-yellow-4: var(--sunrise-yellow-4);
+  --color-sunrise-yellow-5: var(--sunrise-yellow-5);
+  --color-sunrise-yellow-6: var(--sunrise-yellow-6);
+  --color-sunrise-yellow-7: var(--sunrise-yellow-7);
+  --color-sunrise-yellow-8: var(--sunrise-yellow-8);
+  --color-sunrise-yellow-9: var(--sunrise-yellow-9);
+  --color-sunrise-yellow-10: var(--sunrise-yellow-10);
+
+  /* lime (Base Tokens) */
+  --color-lime-1: var(--lime-1);
+  --color-lime-2: var(--lime-2);
+  --color-lime-3: var(--lime-3);
+  --color-lime-4: var(--lime-4);
+  --color-lime-5: var(--lime-5);
+  --color-lime-6: var(--lime-6);
+  --color-lime-7: var(--lime-7);
+  --color-lime-8: var(--lime-8);
+  --color-lime-9: var(--lime-9);
+  --color-lime-10: var(--lime-10);
+
+  /* polar-green (Base Tokens) */
+  --color-polar-green-1: var(--polar-green-1);
+  --color-polar-green-2: var(--polar-green-2);
+  --color-polar-green-3: var(--polar-green-3);
+  --color-polar-green-4: var(--polar-green-4);
+  --color-polar-green-5: var(--polar-green-5);
+  --color-polar-green-6: var(--polar-green-6);
+  --color-polar-green-7: var(--polar-green-7);
+  --color-polar-green-8: var(--polar-green-8);
+  --color-polar-green-9: var(--polar-green-9);
+  --color-polar-green-10: var(--polar-green-10);
+
+  /* cyan (Base Tokens) */
+  --color-cyan-1: var(--cyan-1);
+  --color-cyan-2: var(--cyan-2);
+  --color-cyan-3: var(--cyan-3);
+  --color-cyan-4: var(--cyan-4);
+  --color-cyan-5: var(--cyan-5);
+  --color-cyan-6: var(--cyan-6);
+  --color-cyan-7: var(--cyan-7);
+  --color-cyan-8: var(--cyan-8);
+  --color-cyan-9: var(--cyan-9);
+  --color-cyan-10: var(--cyan-10);
+
+  /* geek-blue (Base Tokens) */
+  --color-geek-blue-1: var(--geek-blue-1);
+  --color-geek-blue-2: var(--geek-blue-2);
+  --color-geek-blue-3: var(--geek-blue-3);
+  --color-geek-blue-4: var(--geek-blue-4);
+  --color-geek-blue-5: var(--geek-blue-5);
+  --color-geek-blue-6: var(--geek-blue-6);
+  --color-geek-blue-7: var(--geek-blue-7);
+  --color-geek-blue-8: var(--geek-blue-8);
+  --color-geek-blue-9: var(--geek-blue-9);
+  --color-geek-blue-10: var(--geek-blue-10);
+
+  /* golden-purple (Base Tokens) */
+  --color-golden-purple-1: var(--golden-purple-1);
+  --color-golden-purple-2: var(--golden-purple-2);
+  --color-golden-purple-3: var(--golden-purple-3);
+  --color-golden-purple-4: var(--golden-purple-4);
+  --color-golden-purple-5: var(--golden-purple-5);
+  --color-golden-purple-6: var(--golden-purple-6);
+  --color-golden-purple-7: var(--golden-purple-7);
+  --color-golden-purple-8: var(--golden-purple-8);
+  --color-golden-purple-9: var(--golden-purple-9);
+  --color-golden-purple-10: var(--golden-purple-10);
+
+  /* magenta (Base Tokens) */
+  --color-magenta-1: var(--magenta-1);
+  --color-magenta-2: var(--magenta-2);
+  --color-magenta-3: var(--magenta-3);
+  --color-magenta-4: var(--magenta-4);
+  --color-magenta-5: var(--magenta-5);
+  --color-magenta-6: var(--magenta-6);
+  --color-magenta-7: var(--magenta-7);
+  --color-magenta-8: var(--magenta-8);
+  --color-magenta-9: var(--magenta-9);
+  --color-magenta-10: var(--magenta-10);
+
+  /* white-alpha (Base Tokens) */
+  --color-white-alpha-0: var(--white-alpha-0);
+  --color-white-alpha-1: var(--white-alpha-1);
+  --color-white-alpha-2: var(--white-alpha-2);
+  --color-white-alpha-3: var(--white-alpha-3);
+  --color-white-alpha-4: var(--white-alpha-4);
+  --color-white-alpha-5: var(--white-alpha-5);
+  --color-white-alpha-6: var(--white-alpha-6);
+  --color-white-alpha-7: var(--white-alpha-7);
+  --color-white-alpha-8: var(--white-alpha-8);
+  --color-white-alpha-9: var(--white-alpha-9);
+  --color-white-alpha-10: var(--white-alpha-10);
+
+  /* black-alpha (Base Tokens) */
+  --color-black-alpha-0: var(--black-alpha-0);
+  --color-black-alpha-1: var(--black-alpha-1);
+  --color-black-alpha-2: var(--black-alpha-2);
+  --color-black-alpha-3: var(--black-alpha-3);
+  --color-black-alpha-4: var(--black-alpha-4);
+  --color-black-alpha-5: var(--black-alpha-5);
+  --color-black-alpha-6: var(--black-alpha-6);
+  --color-black-alpha-7: var(--black-alpha-7);
+  --color-black-alpha-8: var(--black-alpha-8);
+  --color-black-alpha-9: var(--black-alpha-9);
+  --color-black-alpha-10: var(--black-alpha-10);
+
+  /* dark-green (Base Tokens) */
+  --color-dark-green-1: var(--dark-green-1);
+  --color-dark-green-2: var(--dark-green-2);
+  --color-dark-green-3: var(--dark-green-3);
+  --color-dark-green-4: var(--dark-green-4);
+  --color-dark-green-5: var(--dark-green-5);
+  --color-dark-green-6: var(--dark-green-6);
+  --color-dark-green-7: var(--dark-green-7);
+  --color-dark-green-8: var(--dark-green-8);
+  --color-dark-green-9: var(--dark-green-9);
+  --color-dark-green-10: var(--dark-green-10);
+
+  /* space (Base Tokens) */
+  --spacing-space-0: var(--space-0);
+  --spacing-space-px: var(--space-px);
+  --spacing-space-0-5: var(--space-0-5);
+  --spacing-space-1: var(--space-1);
+  --spacing-space-1-5: var(--space-1-5);
+  --spacing-space-2: var(--space-2);
+  --spacing-space-2-5: var(--space-2-5);
+  --spacing-space-3: var(--space-3);
+  --spacing-space-3-5: var(--space-3-5);
+  --spacing-space-4: var(--space-4);
+  --spacing-space-5: var(--space-5);
+  --spacing-space-6: var(--space-6);
+  --spacing-space-7: var(--space-7);
+  --spacing-space-8: var(--space-8);
+  --spacing-space-9: var(--space-9);
+  --spacing-space-10: var(--space-10);
+  --spacing-space-11: var(--space-11);
+  --spacing-space-12: var(--space-12);
+  --spacing-space-14: var(--space-14);
+  --spacing-space-16: var(--space-16);
+  --spacing-space-20: var(--space-20);
+  --spacing-space-24: var(--space-24);
+
+  /* radius (Base Tokens) */
+  --radius-radius-0: var(--radius-0);
+  --radius-radius-2: var(--radius-2);
+  --radius-radius-4: var(--radius-4);
+  --radius-radius-6: var(--radius-6);
+  --radius-radius-8: var(--radius-8);
+  --radius-radius-12: var(--radius-12);
+  --radius-radius-16: var(--radius-16);
+  --radius-radius-24: var(--radius-24);
+  --radius-radius-32: var(--radius-32);
+  --radius-radius-48: var(--radius-48);
+  --radius-radius-full: var(--radius-full);
+
+  /* Semantic Theme Tokens */
+  --color-brand-primary: var(--brand-primary);
+  --color-brand-primary-hover: var(--brand-primary-hover);
+  --color-brand-accent: var(--brand-accent);
+  --color-brand-accent-hover: var(--brand-accent-hover);
+  --color-bg-base: var(--bg-base);
+  --color-bg-subtle: var(--bg-subtle);
+  --color-bg-muted: var(--bg-muted);
+  --color-bg-accent: var(--bg-accent);
+  --color-bg-dark: var(--bg-dark);
+  --color-text-main: var(--text-main);
+  --color-text-subtle: var(--text-subtle);
+  --color-text-muted: var(--text-muted);
+  --color-text-inverse: var(--text-inverse);
+  --color-border-subtle: var(--border-subtle);
+  --color-border-default: var(--border-default);
+  --color-border-dark: var(--border-dark);
 }
 
 @media (prefers-color-scheme: dark) {
@@ -19,8 +286,23 @@
   }
 }
 
-body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+@layer base {
+  body {
+    background: var(--background);
+    color: var(--foreground);
+    font-family: var(--font-sans);
+  }
+
+  button:not(:disabled),
+  [role="button"]:not([aria-disabled="true"]) {
+    cursor: pointer;
+    transition-property: color, background-color, border-color, box-shadow, transform, opacity;
+    transition-duration: 150ms;
+    transition-timing-function: cubic-bezier(0.4, 0, 0.2, 1);
+  }
+
+  button:disabled,
+  [role="button"][aria-disabled="true"] {
+    cursor: not-allowed;
+  }
 }
