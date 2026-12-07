@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useSession, signOut } from "next-auth/react";
 import { useOptionalCart } from "@/lib/cart-context";
 import {
@@ -12,6 +13,7 @@ import {
   LogOut,
   ShoppingBag,
   ChevronDown,
+  LayoutDashboard,
 } from "lucide-react";
 
 export interface NavLinkItem {
@@ -67,6 +69,7 @@ export function Navbar({
   cartCount: propCartCount,
   user = DEFAULT_USER,
 }: NavbarProps) {
+  const router = useRouter();
   const { data: sessionData, status: sessionStatus } = useSession();
   const cart = useOptionalCart();
   const resolvedCartCount = propCartCount ?? cart?.totalItems ?? 0;
@@ -103,7 +106,9 @@ export function Navbar({
   const handleLogout = async () => {
     setProfileDropdownOpen(false);
     if (isSessionMode) {
-      await signOut({ callbackUrl: "/" });
+      await signOut({ redirect: false });
+      router.push("/");
+      router.refresh();
       return;
     }
     if (onLoginStateChange) {
@@ -121,22 +126,57 @@ export function Navbar({
     }
   };
 
-  // Navigasi presisi: Cukup 3 menu utama (Market, Pesanan, Keranjang)
-  const navLinks: NavLinkItem[] = [
-    {
-      label: "Market",
-      href: isUserLoggedIn ? "/consumer/home" : "/market",
-    },
-    {
-      label: "Pesanan",
-      href: isUserLoggedIn ? "/consumer/orders" : "/auth/login",
-    },
-    {
-      label: "Keranjang",
-      href: isUserLoggedIn ? "/consumer/cart" : "/auth/login",
-      badge: isUserLoggedIn && resolvedCartCount > 0 ? resolvedCartCount : undefined,
-    },
-  ];
+  const isOperationalRole =
+    isUserLoggedIn &&
+    (activeUser.role === "SUPER_ADMIN_PLATFORM" ||
+      activeUser.role === "ADMIN_RITEL" ||
+      activeUser.role === "CREW_STORE");
+
+  const operationalLinks: NavLinkItem[] =
+    activeUser.role === "SUPER_ADMIN_PLATFORM"
+      ? [
+          { label: "Dashboard Platform", href: "/platform/overview" },
+          { label: "Dashboard Ritel", href: "/admin/overview" },
+          { label: "Dashboard Crew", href: "/crew/dashboard" },
+        ]
+      : activeUser.role === "ADMIN_RITEL"
+      ? [
+          { label: "Dashboard Ritel", href: "/admin/overview" },
+          { label: "Dashboard Crew", href: "/crew/dashboard" },
+        ]
+      : [
+          { label: "Dashboard Crew", href: "/crew/dashboard" },
+          { label: "Scanner Handover", href: "/crew/scanner" },
+          { label: "Log Waste", href: "/crew/waste-log" },
+        ];
+
+  // Role operasional fokus ke Dashboard + cek Market (tanpa belanja/keranjang/pesanan)
+  const navLinks: NavLinkItem[] = isOperationalRole
+    ? [
+        operationalLinks[0],
+        {
+          label: "Market",
+          href: "/market",
+        },
+      ]
+    : [
+        {
+          label: "Market",
+          href: isUserLoggedIn ? "/consumer/home" : "/market",
+        },
+        {
+          label: "Pesanan",
+          href: isUserLoggedIn ? "/consumer/orders" : "/auth/login",
+        },
+        {
+          label: "Keranjang",
+          href: isUserLoggedIn ? "/consumer/cart" : "/auth/login",
+          badge:
+            isUserLoggedIn && resolvedCartCount > 0
+              ? resolvedCartCount
+              : undefined,
+        },
+      ];
 
   const stickyClass = sticky ? "sticky top-0 z-50" : "relative";
 
@@ -228,37 +268,53 @@ export function Navbar({
                           {activeUser.role}
                         </span>
                       </div>
-                      <Link
-                        href="/consumer/profile"
-                        onClick={() => setProfileDropdownOpen(false)}
-                        className="flex items-center gap-2.5 px-3 py-2 text-xs font-medium text-[#00262B] hover:bg-neutral-100 transition rounded-none"
-                      >
-                        <User className="w-4 h-4 text-[#00262B]" />
-                        <span>Profil Saya</span>
-                      </Link>
-                      <Link
-                        href="/consumer/orders"
-                        onClick={() => setProfileDropdownOpen(false)}
-                        className="flex items-center gap-2.5 px-3 py-2 text-xs font-medium text-[#00262B] hover:bg-neutral-100 transition rounded-none"
-                      >
-                        <Clock className="w-4 h-4 text-[#00262B]" />
-                        <span>Pesanan Saya</span>
-                      </Link>
-                      <Link
-                        href="/consumer/cart"
-                        onClick={() => setProfileDropdownOpen(false)}
-                        className="flex items-center justify-between px-3 py-2 text-xs font-medium text-[#00262B] hover:bg-neutral-100 transition rounded-none"
-                      >
-                        <div className="flex items-center gap-2.5">
-                          <ShoppingBag className="w-4 h-4 text-[#00262B]" />
-                          <span>Keranjang</span>
-                        </div>
-                        {resolvedCartCount > 0 && (
-                          <span className="px-1.5 py-0.2 bg-[#00262B] text-[#ABFFAE] text-[10px] font-bold">
-                            {resolvedCartCount}
-                          </span>
-                        )}
-                      </Link>
+                      {isOperationalRole ? (
+                        operationalLinks.map((item) => (
+                          <Link
+                            key={item.href}
+                            href={item.href}
+                            onClick={() => setProfileDropdownOpen(false)}
+                            className="flex items-center gap-2.5 px-3 py-2 text-xs font-medium text-[#00262B] hover:bg-neutral-100 transition rounded-none"
+                          >
+                            <LayoutDashboard className="w-4 h-4 text-[#00262B]" />
+                            <span>{item.label}</span>
+                          </Link>
+                        ))
+                      ) : (
+                        <>
+                          <Link
+                            href="/consumer/profile"
+                            onClick={() => setProfileDropdownOpen(false)}
+                            className="flex items-center gap-2.5 px-3 py-2 text-xs font-medium text-[#00262B] hover:bg-neutral-100 transition rounded-none"
+                          >
+                            <User className="w-4 h-4 text-[#00262B]" />
+                            <span>Profil Saya</span>
+                          </Link>
+                          <Link
+                            href="/consumer/orders"
+                            onClick={() => setProfileDropdownOpen(false)}
+                            className="flex items-center gap-2.5 px-3 py-2 text-xs font-medium text-[#00262B] hover:bg-neutral-100 transition rounded-none"
+                          >
+                            <Clock className="w-4 h-4 text-[#00262B]" />
+                            <span>Pesanan Saya</span>
+                          </Link>
+                          <Link
+                            href="/consumer/cart"
+                            onClick={() => setProfileDropdownOpen(false)}
+                            className="flex items-center justify-between px-3 py-2 text-xs font-medium text-[#00262B] hover:bg-neutral-100 transition rounded-none"
+                          >
+                            <div className="flex items-center gap-2.5">
+                              <ShoppingBag className="w-4 h-4 text-[#00262B]" />
+                              <span>Keranjang</span>
+                            </div>
+                            {resolvedCartCount > 0 && (
+                              <span className="px-1.5 py-0.2 bg-[#00262B] text-[#ABFFAE] text-[10px] font-bold">
+                                {resolvedCartCount}
+                              </span>
+                            )}
+                          </Link>
+                        </>
+                      )}
                       <button
                         type="button"
                         onClick={handleLogout}

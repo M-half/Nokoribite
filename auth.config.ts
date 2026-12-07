@@ -29,6 +29,17 @@ export const authConfig = {
         path.startsWith("/consumer/orders") ||
         path.startsWith("/consumer/profile");
 
+      // Separation of Duties: Akun operasional tidak diizinkan mengakses keranjang/checkout/pesanan/profil konsumen
+      const isConsumerTransactionRoute =
+        path.startsWith("/consumer/cart") ||
+        path.startsWith("/consumer/checkout") ||
+        path.startsWith("/consumer/orders") ||
+        path.startsWith("/consumer/profile");
+
+      if (isLoggedIn && userRole !== "KONSUMEN" && isConsumerTransactionRoute) {
+        return Response.redirect(new URL("/auth/unauthorized", nextUrl));
+      }
+
       if (isPublic) {
         return true;
       }
@@ -48,7 +59,7 @@ export const authConfig = {
         return Response.redirect(new URL("/auth/unauthorized", nextUrl));
       }
       if (path.startsWith("/consumer") && userRole !== "KONSUMEN") {
-        // Admin or Crew browsing consumer area is allowed or routed
+        // Role operasional hanya boleh melihat etalase/produk/edukasi (read-only)
         return true;
       }
 

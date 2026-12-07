@@ -2,24 +2,26 @@
 
 import { useEffect, useState, use } from "react";
 import Link from "next/link";
-import { useSearchParams } from "next/navigation";
+import Script from "next/script";
+import { useRouter, useSearchParams } from "next/navigation";
 import QRCode from "qrcode";
 import {
   CheckCircle2,
   Clock,
-  QrCode,
   Store,
-  MapPin,
   ArrowLeft,
-  Share2,
-  AlertCircle,
   Star,
   Sparkles,
   Info,
   Navigation,
-  ShieldCheck,
-  Check,
+  CreditCard,
+  Loader2,
 } from "lucide-react";
+
+const MIDTRANS_SNAP_URL =
+  process.env.NEXT_PUBLIC_MIDTRANS_IS_PRODUCTION === "true"
+    ? "https://app.midtrans.com/snap/snap.js"
+    : "https://app.sandbox.midtrans.com/snap/snap.js";
 import { getOrderDetails } from "@/lib/actions/orders";
 import { submitReview } from "@/lib/actions/reviews";
 import { formatRupiah } from "@/lib/utils";
@@ -30,10 +32,16 @@ export default function OrderTicketPage({
   params: Promise<{ id: string }>;
 }) {
   const resolvedParams = use(params);
+  const router = useRouter();
   const searchParams = useSearchParams();
-  const [order, setOrder] = useState<any>(null);
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const [order, setOrder] = useState<Record<string, any> | null>(null);
   const [loading, setLoading] = useState(true);
   const [qrDataUrl, setQrDataUrl] = useState<string>("");
+  const [justPickedUp, setJustPickedUp] = useState(false);
+  const [redirectCountdown, setRedirectCountdown] = useState(4);
+  const [payingNow, setPayingNow] = useState(false);
+  const [payError, setPayError] = useState<string | null>(null);
 
   // Review modal state
   const [showReviewModal, setShowReviewModal] = useState(false);
@@ -48,8 +56,21 @@ export default function OrderTicketPage({
 
   useEffect(() => {
     async function fetchOrder() {
-      setLoading(true);
+      const midtransOrderNum = searchParams.get("order_id");
+      const midtransStatus = searchParams.get("transaction_status");
+      if (midtransOrderNum && midtransStatus) {
+        await fetch("/api/payments/midtrans/verify", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            orderId: resolvedParams.id,
+            orderNumber: midtransOrderNum,
+          }),
+        }).catch(() => null);
+      }
+
       const data = await getOrderDetails(resolvedParams.id);
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
       let cachedMeta: Record<string, any> | null = null;
       try {
         const raw = sessionStorage.getItem(`nokoribite_order_${resolvedParams.id}`);
@@ -97,7 +118,7 @@ export default function OrderTicketPage({
 
     // Check hash for #ulasan
     if (typeof window !== "undefined" && window.location.hash === "#ulasan") {
-      setShowReviewModal(true);
+      Promise.resolve().then(() => setShowReviewModal(true));
     }
   }, [resolvedParams.id]);
 
@@ -114,6 +135,48 @@ export default function OrderTicketPage({
     return () => clearInterval(timer);
   }, []);
 
+  const pickupCode = order?.pickupCode || fallbackCode;
+  const isPickedUp =
+    order?.orderStatus === "PICKED_UP" ||
+    order?.status === "PICKED_UP" ||
+    Boolean(order?.isClaimed) ||
+    searchParams.get("status") === "picked_up";
+
+  // Polling real-time setiap 3 detik saat tiket masih aktif menunggu scan kasir
+  useEffect(() => {
+    if (loading || isPickedUp || resolvedParams.id.startsWith("ord-")) return;
+
+    const interval = setInterval(async () => {
+      try {
+        const fresh = await getOrderDetails(resolvedParams.id);
+        if (fresh && (fresh.orderStatus === "PICKED_UP" || fresh.isClaimed)) {
+          setOrder((prev) => ({ ...(prev || {}), ...fresh }));
+          setJustPickedUp(true);
+        }
+      } catch {
+        // Abaikan gangguan polling sementara
+      }
+    }, 3000);
+
+    return () => clearInterval(interval);
+  }, [loading, isPickedUp, resolvedParams.id]);
+
+  // Auto-redirect ke daftar pesanan setelah kasir berhasil scan QR
+  useEffect(() => {
+    if (!justPickedUp) return;
+
+    if (redirectCountdown <= 0) {
+      router.push("/consumer/orders");
+      return;
+    }
+
+    const timer = setTimeout(() => {
+      setRedirectCountdown((prev) => prev - 1);
+    }, 1000);
+
+    return () => clearTimeout(timer);
+  }, [justPickedUp, redirectCountdown, router]);
+
   if (loading) {
     return (
       <div className="space-y-6 animate-pulse py-8 max-w-4xl mx-auto">
@@ -123,8 +186,21 @@ export default function OrderTicketPage({
     );
   }
 
-  const pickupCode = order?.pickupCode || fallbackCode;
-  const isPickedUp = order?.status === "PICKED_UP" || searchParams.get("status") === "picked_up";
+  if (!order) {
+    return (
+      <div className="max-w-xl mx-auto text-center py-24 space-y-4">
+        <p className="text-base font-bold text-neutral-10">
+          Pesanan tidak ditemukan di database.
+        </p>
+        <Link
+          href="/consumer/orders"
+          className="inline-block px-4 py-2 bg-[#00262B] text-[#ABFFAE] text-xs font-bold"
+        >
+          Kembali ke Daftar Pesanan
+        </Link>
+      </div>
+    );
+  }
 
   const handleSendReview = async () => {
     if (!comment) return;
@@ -137,8 +213,107 @@ export default function OrderTicketPage({
     setReviewSent(true);
   };
 
+  const handleResumePayment = async () => {
+    setPayError(null);
+    setPayingNow(true);
+    try {
+      const res = await fetch("/api/payments/midtrans/token", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ orderId: resolvedParams.id }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        setPayError(data.error || "Gagal memulai pembayaran Midtrans.");
+        return;
+      }
+
+      if (data.alreadyPaid) {
+        const refreshed = await getOrderDetails(resolvedParams.id);
+        if (refreshed) setOrder(refreshed);
+        return;
+      }
+
+      if (data.snapToken && typeof window !== "undefined" && window.snap) {
+        try {
+          window.snap.pay(data.snapToken, {
+            onSuccess: async () => {
+              await fetch("/api/payments/midtrans/verify", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                  orderId: data.orderId,
+                  orderNumber: data.orderNumber,
+                }),
+              }).catch(() => null);
+              const refreshed = await getOrderDetails(resolvedParams.id);
+              if (refreshed) setOrder(refreshed);
+            },
+            onPending: async () => {
+              const refreshed = await getOrderDetails(resolvedParams.id);
+              if (refreshed) setOrder(refreshed);
+            },
+            onError: () => {
+              setPayError("Pembayaran Midtrans gagal diproses.");
+            },
+          });
+          return;
+        } catch {
+          // Fallback ke redirectUrl jika snap.pay gagal
+        }
+      }
+
+      if (data.redirectUrl) {
+        window.location.assign(data.redirectUrl);
+      }
+    } catch {
+      setPayError("Terjadi kesalahan jaringan saat membuka Midtrans.");
+    } finally {
+      setPayingNow(false);
+    }
+  };
+
   return (
     <div className="max-w-4xl mx-auto space-y-8">
+      {process.env.NEXT_PUBLIC_MIDTRANS_CLIENT_KEY && (
+        <Script
+          src={MIDTRANS_SNAP_URL}
+          data-client-key={process.env.NEXT_PUBLIC_MIDTRANS_CLIENT_KEY}
+          strategy="lazyOnload"
+        />
+      )}
+
+      {/* CTA Lanjutkan Pembayaran jika masih PENDING_PAYMENT */}
+      {order?.orderStatus === "PENDING_PAYMENT" && (
+        <div className="p-5 bg-amber-50 border-2 border-amber-400 rounded-none flex flex-wrap items-center justify-between gap-4">
+          <div className="space-y-1">
+            <h2 className="text-sm font-extrabold text-amber-950 font-satoshi">
+              Pesanan Menunggu Pembayaran
+            </h2>
+            <p className="text-xs text-amber-800">
+              Selesaikan pembayaran melalui Midtrans agar tiket pengambilan aktif.
+            </p>
+            {payError && (
+              <p className="text-xs text-rose-700 font-semibold">{payError}</p>
+            )}
+          </div>
+          <button
+            type="button"
+            onClick={handleResumePayment}
+            disabled={payingNow}
+            className="px-4 py-2.5 bg-[#00262B] text-[#ABFFAE] text-xs font-bold flex items-center gap-2 cursor-pointer disabled:opacity-60"
+          >
+            {payingNow ? (
+              <Loader2 className="w-4 h-4 animate-spin" />
+            ) : (
+              <CreditCard className="w-4 h-4" />
+            )}
+            <span>
+              {payingNow ? "Membuka Midtrans..." : "Lanjutkan Pembayaran"}
+            </span>
+          </button>
+        </div>
+      )}
       {/* Top Bar Breadcrumb */}
       <div className="flex items-center justify-between">
         <Link
@@ -154,6 +329,39 @@ export default function OrderTicketPage({
         </span>
       </div>
 
+      {/* Feedback Sukses Saat Produk Berhasil Diambil */}
+      {isPickedUp && (
+        <div className="p-5 bg-emerald-50 border-2 border-emerald-500 rounded-none flex flex-wrap items-center justify-between gap-4">
+          <div className="flex items-start gap-3">
+            <CheckCircle2 className="w-6 h-6 text-emerald-700 shrink-0 mt-0.5" />
+            <div className="space-y-1">
+              <h2 className="text-base font-extrabold text-emerald-950 font-satoshi">
+                Produk Berhasil Diambil! Status Pesanan: Selesai
+              </h2>
+              <p className="text-xs text-emerald-800">
+                {justPickedUp
+                  ? `Serah terima baru saja diverifikasi kasir. Mengalihkan ke daftar pesanan dalam ${redirectCountdown} detik...`
+                  : "Serah terima pesanan telah diverifikasi oleh kasir toko. Selamat menikmati makanan penyelamatan Anda!"}
+              </p>
+            </div>
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            <Link
+              href="/consumer/orders"
+              className="px-3.5 py-2 bg-[#00262B] text-[#ABFFAE] text-xs font-bold"
+            >
+              Lihat Daftar Pesanan
+            </Link>
+            <Link
+              href="/consumer/home"
+              className="px-3.5 py-2 bg-white border border-emerald-300 text-emerald-900 text-xs font-bold"
+            >
+              Ke Halaman Utama
+            </Link>
+          </div>
+        </div>
+      )}
+
       {/* ======================================================== */}
       {/* KARTU TIKET DIGITAL & SECURE DYNAMIC QR (UC-08, FR-10)   */}
       {/* ======================================================== */}
@@ -162,7 +370,13 @@ export default function OrderTicketPage({
         <div className="bg-gradient-to-r from-[#00262B] via-[#00383F] to-emerald-900 text-white p-8 text-center space-y-2">
           <div className="inline-flex items-center gap-2 text-xs font-bold bg-[#ABFFAE]/20 text-[#ABFFAE] px-4 py-1 rounded-full uppercase tracking-wider">
             <Sparkles className="w-3.5 h-3.5" />
-            <span>Tiket Digital self pick-up Resmi</span>
+            <span>
+              {order?.orderStatus === "PICKED_UP" || order?.isClaimed
+                ? "PESANAN SUDAH DIAMBIL (PICKED UP)"
+                : order?.orderStatus === "PENDING_PAYMENT"
+                ? "MENUNGGU PEMBAYARAN"
+                : "Tiket Digital self pick-up Resmi"}
+            </span>
           </div>
           <h1 className="text-headline-h2 font-black tracking-tight text-white font-satoshi">
             #{order?.orderNumber || "NB-882103"}

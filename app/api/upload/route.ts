@@ -1,4 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
+import { mkdir, writeFile } from "node:fs/promises";
+import path from "node:path";
 import { auth } from "@/auth";
 import { isR2Configured, uploadToR2 } from "@/lib/r2";
 
@@ -22,13 +24,6 @@ export async function POST(req: NextRequest) {
     const session = await auth();
     if (!session?.user) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-    }
-
-    if (!isR2Configured()) {
-      return NextResponse.json(
-        { error: "Cloudflare R2 belum dikonfigurasi pada environment server." },
-        { status: 503 }
-      );
     }
 
     const formData = await req.formData();
@@ -62,6 +57,20 @@ export async function POST(req: NextRequest) {
     const arrayBuffer = await file.arrayBuffer();
     const buffer = new Uint8Array(arrayBuffer);
 
+    if (!isR2Configured()) {
+      // Fallback penyimpanan lokal saat Cloudflare R2 belum dikonfigurasi
+      const localDir = path.join(process.cwd(), "public", "uploads", folder);
+      await mkdir(localDir, { recursive: true });
+      await writeFile(path.join(localDir, uniqueName), buffer);
+
+      return NextResponse.json({
+        success: true,
+        key,
+        url: `/uploads/${folder}/${uniqueName}`,
+        storage: "local",
+      });
+    }
+
     const result = await uploadToR2({
       key,
       body: buffer,
@@ -72,6 +81,7 @@ export async function POST(req: NextRequest) {
       success: true,
       key: result.key,
       url: result.url,
+      storage: "r2",
     });
   } catch (error) {
     console.error("R2 upload error:", error);

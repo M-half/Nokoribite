@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useCallback, useState } from "react";
 import Link from "next/link";
 import {
   ClipboardCheck,
@@ -8,30 +8,46 @@ import {
   CheckCircle2,
   Clock,
   AlertTriangle,
-  Package,
   Camera,
-  Info,
   Sparkles,
-  ArrowRight,
+  Loader2,
+  Upload,
 } from "lucide-react";
 import { submitBatchListingH1 } from "@/lib/actions/crew";
+import {
+  ProductBarcodeScanner,
+  type ScannedMasterProduct,
+} from "@/components/crew/ProductBarcodeScanner";
+import {
+  StoreInventoryPanel,
+  type CrewInventorySummary,
+  type CrewMasterProductOption,
+  type CrewStoreInfo,
+} from "@/components/crew/StoreInventoryPanel";
 
 export default function CrewDashboardPage() {
+  const [selectedMasterProductId, setSelectedMasterProductId] = useState("");
   const [selectedProduct, setSelectedProduct] = useState("Artisan Butter Croissant");
-  const [quantity, setQuantity] = useState(5);
+  const [masterProductsList, setMasterProductsList] = useState<
+    CrewMasterProductOption[]
+  >([]);
+  const [scannedOptions, setScannedOptions] = useState<string[]>([]);
+  const [quantityInput, setQuantityInput] = useState("5");
   const [discountPercent, setDiscountPercent] = useState(50);
   const [originalPrice, setOriginalPrice] = useState(28000);
   const [notes, setNotes] = useState("");
   const [storage, setStorage] = useState("Ambient Rak Khusus Bakery");
 
-  // 5 photo checklist
-  const [uploadedPhotos, setUploadedPhotos] = useState<string[]>([
-    "https://images.unsplash.com/photo-1555507036-ab1f4038808a?w=600",
-    "https://images.unsplash.com/photo-1509440159596-0249088772ff?w=600",
-    "https://images.unsplash.com/photo-1586444248902-2f64eddc13df?w=600",
-    "https://images.unsplash.com/photo-1549931319-a545dcf3bc73?w=600",
-    "https://images.unsplash.com/photo-1578985545062-69928b1d9587?w=600",
+  // 5 photo checklist — mulai kosong agar kasir tahu wajib upload 5 foto QC
+  const [uploadedPhotos, setUploadedPhotos] = useState<(string | null)[]>([
+    null,
+    null,
+    null,
+    null,
+    null,
   ]);
+  const uploadedPhotoCount = uploadedPhotos.filter(Boolean).length;
+  const isAllPhotosUploaded = uploadedPhotoCount === 5;
 
   const [qcChecklist, setQcChecklist] = useState({
     packagingIntact: true,
@@ -41,7 +57,72 @@ export default function CrewDashboardPage() {
   });
 
   const [submitting, setSubmitting] = useState(false);
-  const [successMsg, setSuccessMsg] = useState<string | null>(null);
+  const [submitFeedback, setSubmitFeedback] = useState<{
+    success: boolean;
+    message: string;
+  } | null>(null);
+  const [uploadingSlot, setUploadingSlot] = useState<number | null>(null);
+  const [uploadError, setUploadError] = useState<string | null>(null);
+  const [activeStore, setActiveStore] = useState<CrewStoreInfo | null>(null);
+  const [liveSummary, setLiveSummary] = useState<CrewInventorySummary>({
+    totalProducts: 0,
+    totalInitial: 0,
+    totalAvailable: 0,
+    totalSold: 0,
+    pickedUpOrdersCount: 0,
+    pendingPickupCount: 0,
+  });
+  const [inventoryRefreshKey, setInventoryRefreshKey] = useState(0);
+
+  const handleStoreResolved = useCallback((store: CrewStoreInfo | null) => {
+    setActiveStore(store);
+  }, []);
+
+  const handleInventoryLoaded = useCallback(
+    (payload: {
+      store: CrewStoreInfo | null;
+      summary: CrewInventorySummary;
+      masterProducts: CrewMasterProductOption[];
+    }) => {
+      setLiveSummary(payload.summary);
+      if (payload.masterProducts.length > 0) {
+        setMasterProductsList(payload.masterProducts);
+        setSelectedMasterProductId((prev) => prev || payload.masterProducts[0].id);
+      }
+    },
+    []
+  );
+
+  const handlePhotoUpload = async (slotIndex: number, file?: File | null) => {
+    if (!file) return;
+    setUploadError(null);
+    setUploadingSlot(slotIndex);
+
+    try {
+      const formData = new FormData();
+      formData.append("file", file);
+      formData.append("folder", "qc-photos");
+
+      const res = await fetch("/api/upload", {
+        method: "POST",
+        body: formData,
+      });
+      const data = await res.json();
+
+      if (!res.ok || !data.success || !data.url) {
+        setUploadError(data.error || "Gagal mengunggah foto QC.");
+        return;
+      }
+
+      setUploadedPhotos((prev) =>
+        prev.map((existingUrl, idx) => (idx === slotIndex ? data.url : existingUrl))
+      );
+    } catch {
+      setUploadError("Terjadi kesalahan jaringan saat mengunggah foto.");
+    } finally {
+      setUploadingSlot(null);
+    }
+  };
 
   const photoSlotLabels = [
     "Foto 1: Produk Utuh",
@@ -53,26 +134,60 @@ export default function CrewDashboardPage() {
 
   const handlePublish = async (e: React.FormEvent) => {
     e.preventDefault();
+    setSubmitFeedback(null);
+
+    const validPhotos = uploadedPhotos.filter((url): url is string => Boolean(url));
+    if (validPhotos.length < 5) {
+      setSubmitFeedback({
+        success: false,
+        message: `Wajib unggah 5 foto bukti QC terlebih dahulu (baru terunggah ${validPhotos.length} dari 5 foto).`,
+      });
+      return;
+    }
+
     setSubmitting(true);
-    setSuccessMsg(null);
 
     const tomorrow = new Date();
     tomorrow.setDate(tomorrow.getDate() + 1);
 
+    const safeQuantity = Math.max(1, Math.min(50, parseInt(quantityInput, 10) || 1));
+    setQuantityInput(String(safeQuantity));
+
     const res = await submitBatchListingH1({
-      storeId: "s101-sudirman",
-      masterProductId: "p101",
+      storeId: activeStore?.id || "",
+      masterProductId: selectedMasterProductId,
+      productName: selectedProduct,
       originalPrice,
       discountPercent,
-      quantityInitial: quantity,
+      quantityInitial: safeQuantity,
       officialExpiryDate: tomorrow.toISOString().split("T")[0],
       organolepticNotes: notes || "Lolos uji organoleptik QC 4 pilar",
       storageConditions: storage,
-      inspectionPhotoUrls: uploadedPhotos,
+      inspectionPhotoUrls: validPhotos,
     });
 
     setSubmitting(false);
-    setSuccessMsg(res.message);
+    setSubmitFeedback({ success: res.success, message: res.message });
+    if (res.success) {
+      setInventoryRefreshKey((prev) => prev + 1);
+      setUploadedPhotos([null, null, null, null, null]);
+    }
+  };
+
+  const handleProductScanned = (product: ScannedMasterProduct) => {
+    setSelectedMasterProductId(product.id);
+    setSelectedProduct(product.name);
+    setOriginalPrice(product.standardPrice);
+
+    const isChilled =
+      product.categorySlug === "ready-to-eat" ||
+      product.name.toLowerCase().includes("bento") ||
+      product.name.toLowerCase().includes("salad");
+    setStorage(isChilled ? "Chiller 0-4°C" : "Ambient Rak Khusus Bakery");
+
+    setScannedOptions((prev) =>
+      prev.includes(product.name) ? prev : [...prev, product.name]
+    );
   };
 
   return (
@@ -98,15 +213,29 @@ export default function CrewDashboardPage() {
 
         <div className="grid grid-cols-2 gap-2 pt-1 text-center">
           <div className="bg-white/10 rounded-none p-2.5 backdrop-blur-xs">
-            <div className="text-xl font-black text-[#ABFFAE]">12 Item</div>
-            <div className="text-[10px] text-slate-300">Terlisting Hari Ini</div>
+            <div className="text-xl font-black text-[#ABFFAE]">
+              {liveSummary.totalProducts} Item
+            </div>
+            <div className="text-[10px] text-slate-300">Terlisting di Gerai</div>
           </div>
           <div className="bg-white/10 rounded-none p-2.5 backdrop-blur-xs">
-            <div className="text-xl font-black text-amber-300">8 Porsi</div>
+            <div className="text-xl font-black text-amber-300">
+              {liveSummary.pickedUpOrdersCount} Order
+            </div>
             <div className="text-[10px] text-slate-300">Telah Diserahterimakan</div>
           </div>
         </div>
       </div>
+
+      {/* Produk & Penjualan Khusus Gerai Crew Ini */}
+      <StoreInventoryPanel
+        refreshKey={inventoryRefreshKey}
+        onStoreResolved={handleStoreResolved}
+        onInventoryLoaded={handleInventoryLoaded}
+      />
+
+      {/* Scan Barcode Produk untuk Auto-Fill Form */}
+      <ProductBarcodeScanner onProductScanned={handleProductScanned} />
 
       {/* QC Organoleptik & 5-Foto Upload Form (UC-12 / FR-16, FR-17) */}
       <form onSubmit={handlePublish} className="bg-white rounded-none p-5 border border-neutral-4 space-y-4">
@@ -117,10 +246,20 @@ export default function CrewDashboardPage() {
           </div>
         </div>
 
-        {successMsg && (
-          <div className="bg-emerald-50 border border-emerald-300 text-emerald-900 text-xs p-3.5 rounded-none flex items-center gap-2 font-medium">
-            <CheckCircle2 className="w-4 h-4 text-emerald-600 flex-shrink-0" />
-            <span>{successMsg}</span>
+        {submitFeedback && (
+          <div
+            className={`text-xs p-3.5 rounded-none flex items-center gap-2 font-medium border ${
+              submitFeedback.success
+                ? "bg-emerald-50 border-emerald-300 text-emerald-900"
+                : "bg-rose-50 border-rose-300 text-rose-900"
+            }`}
+          >
+            {submitFeedback.success ? (
+              <CheckCircle2 className="w-4 h-4 text-emerald-600 flex-shrink-0" />
+            ) : (
+              <AlertTriangle className="w-4 h-4 text-rose-600 flex-shrink-0" />
+            )}
+            <span>{submitFeedback.message}</span>
           </div>
         )}
 
@@ -130,20 +269,32 @@ export default function CrewDashboardPage() {
             <select
               value={selectedProduct}
               onChange={(e) => {
-                setSelectedProduct(e.target.value);
-                if (e.target.value.includes("Bento")) {
-                  setOriginalPrice(38000);
-                  setStorage("Chiller 0-4°C");
-                } else {
-                  setOriginalPrice(28000);
-                  setStorage("Ambient Rak Khusus Bakery");
+                const chosenName = e.target.value;
+                setSelectedProduct(chosenName);
+                const dbMatch = masterProductsList.find((p) => p.name === chosenName);
+                if (dbMatch) {
+                  setSelectedMasterProductId(dbMatch.id);
+                  setOriginalPrice(dbMatch.standardPrice);
+                  const isChilled =
+                    dbMatch.categorySlug === "ready-to-eat" ||
+                    chosenName.toLowerCase().includes("bento");
+                  setStorage(isChilled ? "Chiller 0-4°C" : "Ambient Rak Khusus Bakery");
                 }
               }}
               className="w-full p-2.5 bg-slate-50 border border-slate-300 rounded-none text-slate-900 font-medium focus:ring-2 focus:ring-emerald-500"
             >
-              <option value="Artisan Butter Croissant">Artisan Butter Croissant (Rp28.000)</option>
-              <option value="Roti Gandum Utuh Soft Toast">Roti Gandum Utuh Soft Toast (Rp24.000)</option>
-              <option value="Chicken Teriyaki Bento Box">Chicken Teriyaki Bento Box (Rp38.000)</option>
+              {masterProductsList.map((p) => (
+                <option key={p.id} value={p.name}>
+                  {p.name} (Rp{p.standardPrice.toLocaleString("id-ID")})
+                </option>
+              ))}
+              {scannedOptions
+                .filter((name) => !masterProductsList.some((p) => p.name === name))
+                .map((name) => (
+                  <option key={name} value={name}>
+                    {name} (Hasil Scan)
+                  </option>
+                ))}
             </select>
           </div>
 
@@ -154,8 +305,15 @@ export default function CrewDashboardPage() {
                 type="number"
                 min={1}
                 max={50}
-                value={quantity}
-                onChange={(e) => setQuantity(parseInt(e.target.value) || 1)}
+                value={quantityInput}
+                onChange={(e) => setQuantityInput(e.target.value)}
+                onBlur={() => {
+                  const clamped = Math.max(
+                    1,
+                    Math.min(50, parseInt(quantityInput, 10) || 1)
+                  );
+                  setQuantityInput(String(clamped));
+                }}
                 className="w-full p-2.5 bg-slate-50 border border-slate-300 rounded-none text-slate-900 font-bold"
               />
             </div>
@@ -166,43 +324,108 @@ export default function CrewDashboardPage() {
                 onChange={(e) => setDiscountPercent(parseInt(e.target.value))}
                 className="w-full p-2.5 bg-slate-50 border border-slate-300 rounded-none text-slate-900 font-bold text-emerald-700"
               >
-                <option value={50}>50% (Harga: Rp{Math.round(originalPrice * 0.5).toLocaleString()})</option>
-                <option value={60}>60% (Harga: Rp{Math.round(originalPrice * 0.4).toLocaleString()})</option>
-                <option value={70}>70% (Harga: Rp{Math.round(originalPrice * 0.3).toLocaleString()})</option>
+                <option value={50}>50% (Harga: Rp{Math.round(originalPrice * 0.5).toLocaleString("id-ID")})</option>
+                <option value={60}>60% (Harga: Rp{Math.round(originalPrice * 0.4).toLocaleString("id-ID")})</option>
+                <option value={70}>70% (Harga: Rp{Math.round(originalPrice * 0.3).toLocaleString("id-ID")})</option>
               </select>
             </div>
           </div>
 
           {/* 5-Photo Upload Slot Matrix */}
           <div className="space-y-2 pt-1">
-            <div className="flex items-center justify-between text-slate-800 font-bold">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-slate-800 font-bold">
               <span className="flex items-center gap-1.5">
                 <Camera className="w-4 h-4 text-emerald-600" />
-                <span>Unggah 5 Bukti Foto QC (Wajib Dokumen Revisi)</span>
+                <span>
+                  Unggah 5 Bukti Foto QC <span className="text-rose-600">*Wajib</span>
+                </span>
               </span>
-              <span className="text-[10px] text-emerald-700 font-mono bg-emerald-50 px-2 py-0.5 rounded">
-                5 / 5 Lengkap
-              </span>
+              <div className="flex items-center gap-2">
+                <span
+                  className={`text-[10px] font-mono px-2 py-0.5 rounded border ${
+                    isAllPhotosUploaded
+                      ? "text-emerald-800 bg-emerald-50 border-emerald-200"
+                      : "text-amber-900 bg-amber-50 border-amber-300"
+                  }`}
+                >
+                  {uploadedPhotoCount} / 5 {isAllPhotosUploaded ? "Lengkap" : "Wajib Diunggah"}
+                </span>
+              </div>
             </div>
 
+            <p className="text-[11px] text-slate-500 leading-snug">
+              Klik setiap kotak (1–5) untuk mengambil/mengunggah foto produk. Batch belum dapat diterbitkan sebelum 5 foto lengkap.
+            </p>
+
+            {uploadError && (
+              <div className="p-2.5 bg-rose-50 border border-rose-200 text-rose-800 text-[11px]">
+                {uploadError}
+              </div>
+            )}
+
             <div className="grid grid-cols-5 gap-1.5">
-              {photoSlotLabels.map((label, idx) => (
-                <div key={idx} className="space-y-1 text-center">
-                  <div className="w-full aspect-square rounded-none overflow-hidden border-2 border-emerald-500 bg-slate-100 relative">
-                    <img
-                      src={uploadedPhotos[idx]}
-                      alt={label}
-                      className="w-full h-full object-cover"
+              {photoSlotLabels.map((label, idx) => {
+                const photoUrl = uploadedPhotos[idx];
+                return (
+                  <label
+                    key={idx}
+                    className="space-y-1 text-center cursor-pointer group block"
+                    title={`Klik untuk unggah ${label}`}
+                  >
+                    <input
+                      type="file"
+                      accept="image/jpeg,image/png,image/webp,image/avif"
+                      className="hidden"
+                      onChange={(e) => {
+                        const file = e.target.files?.[0];
+                        handlePhotoUpload(idx, file);
+                        e.target.value = "";
+                      }}
                     />
-                    <div className="absolute top-1 right-1 bg-emerald-600 text-white p-0.5 rounded-full">
-                      <CheckCircle2 className="w-2.5 h-2.5" />
+                    <div
+                      className={`w-full aspect-square rounded-none overflow-hidden border-2 relative transition ${
+                        photoUrl
+                          ? "border-emerald-500 group-hover:border-[#00262B] bg-slate-100"
+                          : "border-dashed border-amber-400 group-hover:border-[#00262B] bg-amber-50/40"
+                      }`}
+                    >
+                      {photoUrl ? (
+                        <img
+                          src={photoUrl}
+                          alt={label}
+                          className="w-full h-full object-cover"
+                        />
+                      ) : (
+                        <div className="w-full h-full flex flex-col items-center justify-center p-1 text-amber-800 group-hover:text-[#00262B]">
+                          <Upload className="w-4 h-4 mb-0.5" />
+                          <span className="text-[9px] font-bold leading-tight">
+                            Wajib #{idx + 1}
+                          </span>
+                        </div>
+                      )}
+
+                      {uploadingSlot === idx ? (
+                        <div className="absolute inset-0 bg-black/60 flex items-center justify-center text-white">
+                          <Loader2 className="w-4 h-4 animate-spin" />
+                        </div>
+                      ) : photoUrl ? (
+                        <>
+                          <div className="absolute top-1 right-1 bg-emerald-600 text-white p-0.5 rounded-full">
+                            <CheckCircle2 className="w-2.5 h-2.5" />
+                          </div>
+                          <div className="absolute inset-x-0 bottom-0 bg-black/55 text-white text-[8px] py-0.5 flex items-center justify-center gap-0.5 opacity-0 group-hover:opacity-100 transition">
+                            <Upload className="w-2.5 h-2.5" />
+                            <span>Ganti</span>
+                          </div>
+                        </>
+                      ) : null}
                     </div>
-                  </div>
-                  <div className="text-[9px] font-semibold text-slate-600 line-clamp-2 leading-tight">
-                    {label.split(":")[1]}
-                  </div>
-                </div>
-              ))}
+                    <div className="text-[9px] font-semibold text-slate-600 line-clamp-2 leading-tight">
+                      {label.split(":")[1]}
+                    </div>
+                  </label>
+                );
+              })}
             </div>
           </div>
 

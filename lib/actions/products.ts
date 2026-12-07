@@ -1,8 +1,24 @@
 "use server";
 
+import { unstable_noStore as noStore } from "next/cache";
 import { db, isDatabaseConfigured } from "@/lib/db";
 import { flashSaleItems, masterProducts, categories, stores, reviews } from "@/lib/db/schema";
 import { eq, desc, and, gte } from "drizzle-orm";
+
+const DEFAULT_FOOD_IMAGE =
+  "https://images.unsplash.com/photo-1555507036-ab1f4038808a?w=600";
+
+function resolveProductPhotos(
+  inspectionPhotoUrls?: string[] | null,
+  masterImageUrl?: string | null
+) {
+  const uploaded = (inspectionPhotoUrls || []).filter(Boolean);
+  const primaryImage = uploaded[0] || masterImageUrl || DEFAULT_FOOD_IMAGE;
+  return {
+    imageUrl: primaryImage,
+    inspectionPhotoUrls: uploaded.length > 0 ? uploaded : [primaryImage],
+  };
+}
 
 export interface FlashSaleItemDTO {
   id: string;
@@ -119,8 +135,9 @@ const MOCK_ITEMS: FlashSaleItemDTO[] = [
 ];
 
 export async function getFlashSaleCatalog(searchQuery?: string, categorySlug?: string): Promise<FlashSaleItemDTO[]> {
+  noStore();
   if (!isDatabaseConfigured) {
-    return MOCK_ITEMS;
+    return [];
   }
 
   try {
@@ -162,29 +179,30 @@ export async function getFlashSaleCatalog(searchQuery?: string, categorySlug?: s
       .orderBy(desc(flashSaleItems.createdAt));
 
     if (results && results.length > 0) {
-      return results.map((r) => ({
-        ...r,
-        storeLatitude: r.storeLatitude ? parseFloat(r.storeLatitude) : undefined,
-        storeLongitude: r.storeLongitude ? parseFloat(r.storeLongitude) : undefined,
-        imageUrl: r.imageUrl || "https://images.unsplash.com/photo-1555507036-ab1f4038808a?w=600",
-        originalPrice: parseFloat(r.originalPrice),
-        rescuePrice: parseFloat(r.rescuePrice),
-        inspectionPhotoUrls: r.inspectionPhotoUrls && r.inspectionPhotoUrls.length > 0
-          ? r.inspectionPhotoUrls
-          : [r.imageUrl || "https://images.unsplash.com/photo-1555507036-ab1f4038808a?w=600"],
-      }));
+      return results.map((r) => {
+        const photos = resolveProductPhotos(r.inspectionPhotoUrls, r.imageUrl);
+        return {
+          ...r,
+          storeLatitude: r.storeLatitude ? parseFloat(r.storeLatitude) : undefined,
+          storeLongitude: r.storeLongitude ? parseFloat(r.storeLongitude) : undefined,
+          imageUrl: photos.imageUrl,
+          originalPrice: parseFloat(r.originalPrice),
+          rescuePrice: parseFloat(r.rescuePrice),
+          inspectionPhotoUrls: photos.inspectionPhotoUrls,
+        };
+      });
     }
-    return MOCK_ITEMS;
+    return [];
   } catch (error) {
-    console.warn("Using mock catalog fallback:", error);
-    return MOCK_ITEMS;
+    console.error("Failed query flashSaleCatalog:", error);
+    return [];
   }
 }
 
 export async function getFlashSaleItemById(id: string): Promise<FlashSaleItemDTO | null> {
+  noStore();
   if (!isDatabaseConfigured) {
-    const found = MOCK_ITEMS.find((item) => item.id === id);
-    return found || MOCK_ITEMS[0];
+    return null;
   }
 
   try {
@@ -221,22 +239,20 @@ export async function getFlashSaleItemById(id: string): Promise<FlashSaleItemDTO
 
     if (results.length > 0) {
       const r = results[0];
+      const photos = resolveProductPhotos(r.inspectionPhotoUrls, r.imageUrl);
       return {
         ...r,
         storeLatitude: r.storeLatitude ? parseFloat(r.storeLatitude) : undefined,
         storeLongitude: r.storeLongitude ? parseFloat(r.storeLongitude) : undefined,
-        imageUrl: r.imageUrl || "https://images.unsplash.com/photo-1555507036-ab1f4038808a?w=600",
+        imageUrl: photos.imageUrl,
         originalPrice: parseFloat(r.originalPrice),
         rescuePrice: parseFloat(r.rescuePrice),
-        inspectionPhotoUrls: r.inspectionPhotoUrls && r.inspectionPhotoUrls.length > 0
-          ? r.inspectionPhotoUrls
-          : [r.imageUrl || "https://images.unsplash.com/photo-1555507036-ab1f4038808a?w=600"],
+        inspectionPhotoUrls: photos.inspectionPhotoUrls,
       };
     }
   } catch (e) {
-    console.warn("DB query failed, checking fallback items:", e);
+    console.error("DB query failed for flashSaleItemById:", e);
   }
 
-  const found = MOCK_ITEMS.find((item) => item.id === id);
-  return found || MOCK_ITEMS[0];
+  return null;
 }

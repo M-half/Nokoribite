@@ -46,19 +46,18 @@ export default function ConsumerCheckoutPage() {
   const [paymentMethod, setPaymentMethod] = useState<"QRIS" | "CASH">("QRIS");
 
   useEffect(() => {
-    if (typeof window !== "undefined") {
-      const param = new URLSearchParams(window.location.search).get("payment");
-      if (param === "CASH" || param === "QRIS") {
-        setPaymentMethod(param);
-      }
+    const param = new URLSearchParams(window.location.search).get("payment");
+    if (param === "CASH" || param === "QRIS") {
+      Promise.resolve().then(() => setPaymentMethod(param));
     }
   }, []);
   const [disclaimerAccepted, setDisclaimerAccepted] = useState(false);
   const [disclaimerError, setDisclaimerError] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [isRedirectingToOrder, setIsRedirectingToOrder] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
-  if (items.length === 0) {
+  if (items.length === 0 && !isRedirectingToOrder) {
     return (
       <div className="max-w-xl mx-auto text-center py-24 space-y-4">
         <p className="text-base font-bold text-neutral-10">Tidak ada pesanan untuk di-checkout</p>
@@ -109,6 +108,12 @@ export default function ConsumerCheckoutPage() {
         } catch {}
       };
 
+      const navigateToOrder = (orderId: string, query = "") => {
+        setIsRedirectingToOrder(true);
+        clearCart();
+        router.push(`/consumer/orders/${orderId}${query}`);
+      };
+
       if (paymentMethod === "CASH") {
         const res = await createCheckoutOrder({
           storeId: primaryStore.storeId,
@@ -118,8 +123,7 @@ export default function ConsumerCheckoutPage() {
 
         const targetId = res && res.success && res.orderId ? res.orderId : "ord-101";
         saveFallbackTicketMeta(targetId, res?.pickupCode);
-        clearCart();
-        router.push(`/consumer/orders/${targetId}?payment=CASH`);
+        navigateToOrder(targetId, "?payment=CASH");
         return;
       }
 
@@ -146,12 +150,10 @@ export default function ConsumerCheckoutPage() {
                   orderNumber: tokenData.orderNumber,
                 }),
               }).catch(() => null);
-              clearCart();
-              router.push(`/consumer/orders/${tokenData.orderId}`);
+              navigateToOrder(tokenData.orderId);
             },
             onPending: () => {
-              clearCart();
-              router.push(`/consumer/orders/${tokenData.orderId}`);
+              navigateToOrder(tokenData.orderId);
             },
             onError: () => {
               setErrorMessage(
@@ -160,14 +162,14 @@ export default function ConsumerCheckoutPage() {
               setIsSubmitting(false);
             },
             onClose: () => {
-              clearCart();
-              router.push(`/consumer/orders/${tokenData.orderId}`);
+              navigateToOrder(tokenData.orderId);
             },
           });
           return;
         }
 
         if (tokenData.redirectUrl) {
+          setIsRedirectingToOrder(true);
           clearCart();
           window.location.href = tokenData.redirectUrl;
           return;
@@ -176,14 +178,14 @@ export default function ConsumerCheckoutPage() {
 
       // Fallback jika Midtrans key belum diisi di .env atau error
       if (tokenData.orderId) {
-        clearCart();
-        router.push(`/consumer/orders/${tokenData.orderId}`);
+        navigateToOrder(tokenData.orderId);
       } else {
         setErrorMessage(
           tokenData.error || "Gagal memulai pembayaran Midtrans."
         );
       }
     } catch {
+      setIsRedirectingToOrder(true);
       clearCart();
       router.push("/consumer/orders/ord-101");
     } finally {

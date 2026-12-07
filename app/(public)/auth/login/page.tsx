@@ -72,12 +72,22 @@ function LoginContent() {
     setFormError(null);
     setLoadingKey(roleKey);
     try {
-      await signIn("credentials", {
+      const result = await signIn("credentials", {
         email: demoEmail,
         password: "password123",
-        callbackUrl: roleCallbackUrl,
+        redirect: false,
       });
+
+      if (result?.error) {
+        setFormError("Gagal masuk menggunakan akun demo. Silakan coba kembali.");
+        setLoadingKey(null);
+        return;
+      }
+
+      router.push(roleCallbackUrl);
+      router.refresh();
     } catch {
+      setFormError("Terjadi kesalahan saat masuk. Silakan coba kembali.");
       setLoadingKey(null);
     }
   };

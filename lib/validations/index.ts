@@ -28,6 +28,45 @@ export const RegisterSchema = z.object({
   role: UserRoleSchema.default("KONSUMEN"),
 });
 
+export const PartnerRoleSchema = z.enum(["ADMIN_RITEL", "CREW_STORE"], {
+  message: "Role mitra harus ADMIN_RITEL atau CREW_STORE",
+});
+
+export const CreatePartnerUserSchema = z.object({
+  fullName: z.string().min(3, { message: "Nama lengkap minimal 3 karakter" }),
+  email: z.string().email({ message: "Format email tidak valid" }),
+  phoneNumber: z
+    .string()
+    .trim()
+    .refine(
+      (val) => val === "" || (/^[0-9+]+$/.test(val) && val.length >= 10 && val.length <= 15),
+      { message: "Nomor telepon harus 10–15 digit (hanya angka dan +)" }
+    )
+    .optional(),
+  password: z.string().min(8, { message: "Password minimal 8 karakter" }),
+  role: PartnerRoleSchema,
+});
+
+export const UpdatePartnerUserSchema = z.object({
+  fullName: z.string().min(3, { message: "Nama lengkap minimal 3 karakter" }),
+  email: z.string().email({ message: "Format email tidak valid" }),
+  phoneNumber: z
+    .string()
+    .trim()
+    .refine(
+      (val) => val === "" || (/^[0-9+]+$/.test(val) && val.length >= 10 && val.length <= 15),
+      { message: "Nomor telepon harus 10–15 digit (hanya angka dan +)" }
+    )
+    .optional(),
+  password: z
+    .string()
+    .refine((val) => val === "" || val.length >= 8, {
+      message: "Password baru minimal 8 karakter",
+    })
+    .optional(),
+  role: PartnerRoleSchema,
+});
+
 // ==========================================
 // 2. STORE VALIDATIONS
 // ==========================================

@@ -1,10 +1,24 @@
 "use server";
 
+import { unstable_noStore as noStore, revalidatePath } from "next/cache";
 import { db, isDatabaseConfigured } from "@/lib/db";
-import { orders, orderItems, pickupTokens, payments, flashSaleItems } from "@/lib/db/schema";
+import {
+  orders,
+  orderItems,
+  pickupTokens,
+  payments,
+  flashSaleItems,
+  stores,
+  users,
+  masterProducts,
+} from "@/lib/db/schema";
 import { generatePickupCode } from "@/lib/utils";
-import { eq, desc } from "drizzle-orm";
+import { desc, eq, inArray, sql } from "drizzle-orm";
+import { auth } from "@/auth";
 import crypto from "crypto";
+
+const UUID_REGEX =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export interface CreateOrderInput {
   storeId: string;
@@ -35,70 +49,152 @@ export async function createCheckoutOrder(input: CreateOrderInput) {
     // Try DB transaction if configured
     if (isDatabaseConfigured) {
       try {
-      const [newOrder] = await db
-        .insert(orders)
-        .values({
-          orderNumber,
-          consumerId: input.consumerId || "00000000-0000-0000-0000-000000000001",
-          storeId: input.storeId,
-          totalOriginalAmount: totalOriginal.toString(),
-          totalRescueAmount: totalRescue.toString(),
-          totalSavings: totalSavings.toString(),
-          orderStatus: input.paymentMethod === "CASH" ? "PAID" : "PENDING_PAYMENT",
-          paymentMethod: input.paymentMethod,
-          pickupCode,
-          pickupWindowStart,
-          pickupWindowEnd,
-        })
-        .returning();
+        // Resolve valid consumer UUID
+        let resolvedConsumerId =
+          input.consumerId && UUID_REGEX.test(input.consumerId)
+            ? input.consumerId
+            : null;
 
-      if (newOrder) {
-        // Insert order items
-        for (const item of input.items) {
-          await db.insert(orderItems).values({
-            orderId: newOrder.id,
-            flashSaleItemId: item.flashSaleItemId,
-            quantity: item.quantity,
-            pricePerUnit: item.rescuePrice.toString(),
-            subtotal: (item.rescuePrice * item.quantity).toString(),
-          });
+        if (!resolvedConsumerId) {
+          const session = await auth();
+          if (session?.user?.email) {
+            const [sessionUser] = await db
+              .select({ id: users.id })
+              .from(users)
+              .where(eq(users.email, session.user.email.toLowerCase()))
+              .limit(1);
+            resolvedConsumerId = sessionUser?.id ?? null;
+          }
         }
 
-        // Generate Pickup Token
-        const tokenHash = crypto.createHash("sha256").update(`${newOrder.id}-${pickupCode}`).digest("hex");
-        const qrPayload = JSON.stringify({
-          orderId: newOrder.id,
-          orderNumber: newOrder.orderNumber,
-          pickupCode,
-          storeId: input.storeId,
-          verifyUrl: `/crew/scanner?token=${tokenHash}`,
-        });
+        if (!resolvedConsumerId) {
+          const [fallbackConsumer] = await db
+            .select({ id: users.id })
+            .from(users)
+            .where(eq(users.role, "KONSUMEN"))
+            .limit(1);
+          resolvedConsumerId = fallbackConsumer?.id ?? null;
+        }
 
-        await db.insert(pickupTokens).values({
-          orderId: newOrder.id,
-          tokenHash,
-          qrPayload,
-          isClaimed: false,
-        });
+        // Resolve valid store UUID
+        let resolvedStoreId = UUID_REGEX.test(input.storeId)
+          ? input.storeId
+          : null;
 
-        // Create Payment record
-        await db.insert(payments).values({
-          orderId: newOrder.id,
-          paymentMethod: input.paymentMethod,
-          amount: totalRescue.toString(),
-          paymentStatus: input.paymentMethod === "CASH" ? "SETTLEMENT" : "INITIATED",
-          idempotencyKey: `pay-${newOrder.id}-${Date.now()}`,
-          paidAt: input.paymentMethod === "CASH" ? new Date() : null,
-        });
+        if (!resolvedStoreId) {
+          const firstUuidItem = input.items.find((i) =>
+            UUID_REGEX.test(i.flashSaleItemId)
+          );
+          if (firstUuidItem) {
+            const [fsItem] = await db
+              .select({ storeId: flashSaleItems.storeId })
+              .from(flashSaleItems)
+              .where(eq(flashSaleItems.id, firstUuidItem.flashSaleItemId))
+              .limit(1);
+            resolvedStoreId = fsItem?.storeId ?? null;
+          }
+        }
 
-        return {
-          success: true,
-          orderId: newOrder.id,
-          orderNumber: newOrder.orderNumber,
-          pickupCode,
-          totalAmount: totalRescue,
-        };
-      }
+        if (!resolvedStoreId) {
+          const [firstStore] = await db
+            .select({ id: stores.id })
+            .from(stores)
+            .limit(1);
+          resolvedStoreId = firstStore?.id ?? null;
+        }
+
+        if (resolvedConsumerId && resolvedStoreId) {
+          const [newOrder] = await db
+            .insert(orders)
+            .values({
+              orderNumber,
+              consumerId: resolvedConsumerId,
+              storeId: resolvedStoreId,
+              totalOriginalAmount: totalOriginal.toString(),
+              totalRescueAmount: totalRescue.toString(),
+              totalSavings: totalSavings.toString(),
+              orderStatus:
+                input.paymentMethod === "CASH" ? "PAID" : "PENDING_PAYMENT",
+              paymentMethod: input.paymentMethod,
+              pickupCode,
+              pickupWindowStart,
+              pickupWindowEnd,
+            })
+            .returning();
+
+          if (newOrder) {
+            // Insert order items & kurangi stok flash_sale_items
+            for (const item of input.items) {
+              if (!UUID_REGEX.test(item.flashSaleItemId)) continue;
+              const [existingFs] = await db
+                .select({ id: flashSaleItems.id })
+                .from(flashSaleItems)
+                .where(eq(flashSaleItems.id, item.flashSaleItemId))
+                .limit(1);
+
+              if (!existingFs) continue;
+
+              await db.insert(orderItems).values({
+                orderId: newOrder.id,
+                flashSaleItemId: item.flashSaleItemId,
+                quantity: item.quantity,
+                pricePerUnit: item.rescuePrice.toString(),
+                subtotal: (item.rescuePrice * item.quantity).toString(),
+              });
+
+              await db
+                .update(flashSaleItems)
+                .set({
+                  quantityAvailable: sql`GREATEST(0, ${flashSaleItems.quantityAvailable} - ${item.quantity})`,
+                  updatedAt: new Date(),
+                })
+                .where(eq(flashSaleItems.id, item.flashSaleItemId));
+            }
+
+            // Generate Pickup Token
+            const tokenHash = crypto
+              .createHash("sha256")
+              .update(`${newOrder.id}-${pickupCode}`)
+              .digest("hex");
+            const qrPayload = JSON.stringify({
+              orderId: newOrder.id,
+              orderNumber: newOrder.orderNumber,
+              pickupCode,
+              storeId: resolvedStoreId,
+              verifyUrl: `/crew/scanner?token=${tokenHash}`,
+            });
+
+            await db.insert(pickupTokens).values({
+              orderId: newOrder.id,
+              tokenHash,
+              qrPayload,
+              isClaimed: false,
+            });
+
+            // Create Payment record
+            await db.insert(payments).values({
+              orderId: newOrder.id,
+              paymentMethod: input.paymentMethod,
+              amount: totalRescue.toString(),
+              paymentStatus:
+                input.paymentMethod === "CASH" ? "SETTLEMENT" : "INITIATED",
+              idempotencyKey: `pay-${newOrder.id}-${Date.now()}`,
+              paidAt: input.paymentMethod === "CASH" ? new Date() : null,
+            });
+
+            revalidatePath("/consumer/orders");
+            revalidatePath("/consumer/home");
+            revalidatePath("/market");
+
+            return {
+              success: true,
+              orderId: newOrder.id,
+              orderNumber: newOrder.orderNumber,
+              pickupCode,
+              totalAmount: totalRescue,
+            };
+          }
+        }
       } catch (dbErr) {
         console.warn("DB insert fallback to session/mock order:", dbErr);
       }
@@ -124,7 +220,8 @@ export async function createCheckoutOrder(input: CreateOrderInput) {
 }
 
 export async function getOrderDetails(orderId: string) {
-  if (isDatabaseConfigured) {
+  noStore();
+  if (isDatabaseConfigured && UUID_REGEX.test(orderId)) {
     try {
       const [order] = await db
         .select()
@@ -139,8 +236,16 @@ export async function getOrderDetails(orderId: string) {
           .where(eq(pickupTokens.orderId, orderId))
           .limit(1);
 
+        const [store] = await db
+          .select({ storeName: stores.storeName, address: stores.address })
+          .from(stores)
+          .where(eq(stores.id, order.storeId))
+          .limit(1);
+
         return {
           ...order,
+          storeName: store?.storeName,
+          storeAddress: store?.address,
           qrPayload: token?.qrPayload || JSON.stringify({ orderId, code: order.pickupCode }),
           isClaimed: token?.isClaimed || false,
         };
@@ -150,24 +255,159 @@ export async function getOrderDetails(orderId: string) {
     }
   }
 
-  // Fallback mock detail
-  return {
-    id: orderId,
-    orderNumber: `NB-${orderId.slice(-6).toUpperCase()}`,
-    storeId: "s101-sudirman",
-    totalOriginalAmount: "56000.00",
-    totalRescueAmount: "28000.00",
-    totalSavings: "28000.00",
-    orderStatus: "PAID",
-    paymentMethod: "QRIS",
-    pickupCode: "NB-8821",
-    pickupWindowStart: new Date(),
-    pickupWindowEnd: new Date(Date.now() + 4 * 3600000),
-    qrPayload: JSON.stringify({
-      orderId,
-      pickupCode: "NB-8821",
-      platform: "Nokoribite",
-    }),
-    isClaimed: false,
-  };
+  return null;
+}
+
+export interface ConsumerOrderListItem {
+  id: string;
+  orderNumber: string;
+  storeId: string;
+  storeName: string;
+  storeAddress: string;
+  latitude: number;
+  longitude: number;
+  pickupCode: string;
+  itemCount: number;
+  itemsSummary: string;
+  totalAmount: number;
+  status: "WAITING_PAYMENT" | "READY_PICKUP" | "PICKED_UP" | "EXPIRED";
+  statusLabel: string;
+  pickupDeadline: string;
+  paidAt: string;
+  paymentMethod: string;
+}
+
+export async function getConsumerOrders(): Promise<ConsumerOrderListItem[]> {
+  noStore();
+  if (!isDatabaseConfigured) return [];
+
+  try {
+    const session = await auth();
+    if (!session?.user?.email) return [];
+
+    const [currentUser] = await db
+      .select({ id: users.id })
+      .from(users)
+      .where(eq(users.email, session.user.email.toLowerCase()))
+      .limit(1);
+
+    if (!currentUser) return [];
+
+    const userOrders = await db
+      .select({
+        id: orders.id,
+        orderNumber: orders.orderNumber,
+        storeId: orders.storeId,
+        storeName: stores.storeName,
+        storeAddress: stores.address,
+        latitude: stores.latitude,
+        longitude: stores.longitude,
+        pickupCode: orders.pickupCode,
+        totalRescueAmount: orders.totalRescueAmount,
+        orderStatus: orders.orderStatus,
+        paymentMethod: orders.paymentMethod,
+        pickupWindowEnd: orders.pickupWindowEnd,
+        createdAt: orders.createdAt,
+      })
+      .from(orders)
+      .innerJoin(stores, eq(orders.storeId, stores.id))
+      .where(eq(orders.consumerId, currentUser.id))
+      .orderBy(desc(orders.createdAt));
+
+    if (userOrders.length === 0) return [];
+
+    const orderIds = userOrders.map((o) => o.id);
+    const allItems = await db
+      .select({
+        orderId: orderItems.orderId,
+        quantity: orderItems.quantity,
+        productName: masterProducts.name,
+      })
+      .from(orderItems)
+      .innerJoin(flashSaleItems, eq(orderItems.flashSaleItemId, flashSaleItems.id))
+      .innerJoin(masterProducts, eq(flashSaleItems.masterProductId, masterProducts.id))
+      .where(inArray(orderItems.orderId, orderIds));
+
+    const itemsByOrder = new Map<string, { count: number; summaryParts: string[] }>();
+    for (const item of allItems) {
+      const entry = itemsByOrder.get(item.orderId) ?? { count: 0, summaryParts: [] };
+      entry.count += item.quantity;
+      entry.summaryParts.push(`${item.productName} × ${item.quantity}`);
+      itemsByOrder.set(item.orderId, entry);
+    }
+
+    return userOrders.map((o) => {
+      const itemMeta = itemsByOrder.get(o.id);
+      const statusMap: Record<
+        string,
+        { status: ConsumerOrderListItem["status"]; label: string }
+      > = {
+        PENDING_PAYMENT: {
+          status: "WAITING_PAYMENT",
+          label: "Menunggu Pembayaran",
+        },
+        PAID: {
+          status: "READY_PICKUP",
+          label: o.paymentMethod === "CASH" ? "Siap Diambil (Bayar Tunai)" : "Siap Diambil",
+        },
+        PICKED_UP: {
+          status: "PICKED_UP",
+          label: "Sudah Diambil",
+        },
+        CANCELLED: {
+          status: "EXPIRED",
+          label: "Dibatalkan",
+        },
+        EXPIRED_UNCLAIMED: {
+          status: "EXPIRED",
+          label: "Kedaluwarsa",
+        },
+      };
+
+      const mapped = statusMap[o.orderStatus] ?? {
+        status: "READY_PICKUP",
+        label: o.orderStatus,
+      };
+
+      const deadlineStr = new Date(o.pickupWindowEnd).toLocaleTimeString("id-ID", {
+        hour: "2-digit",
+        minute: "2-digit",
+      });
+      const createdStr = new Date(o.createdAt).toLocaleString("id-ID", {
+        day: "2-digit",
+        month: "short",
+        year: "numeric",
+        hour: "2-digit",
+        minute: "2-digit",
+      });
+
+      return {
+        id: o.id,
+        orderNumber: o.orderNumber,
+        storeId: o.storeId,
+        storeName: o.storeName,
+        storeAddress: o.storeAddress,
+        latitude: Number(o.latitude),
+        longitude: Number(o.longitude),
+        pickupCode: o.pickupCode || o.orderNumber,
+        itemCount: itemMeta?.count ?? 1,
+        itemsSummary:
+          itemMeta && itemMeta.summaryParts.length > 0
+            ? itemMeta.summaryParts.join(", ")
+            : "Paket Food Rescue",
+        totalAmount: Number(o.totalRescueAmount),
+        status: mapped.status,
+        statusLabel: mapped.label,
+        pickupDeadline:
+          mapped.status === "PICKED_UP"
+            ? "Telah diserahkan di kasir"
+            : `Maks. pukul ${deadlineStr} WIB`,
+        paidAt: `${createdStr} WIB`,
+        paymentMethod: o.paymentMethod,
+      };
+    });
+  } catch (err) {
+    console.warn("getConsumerOrders error:", err);
+    return [];
+  }
 }

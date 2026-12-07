@@ -1,6 +1,6 @@
 "use client";
 
-import { Suspense, useState } from "react";
+import { Suspense, useCallback, useEffect, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import {
   DollarSign,
@@ -15,11 +15,14 @@ import {
   Save,
   Send,
   ShieldCheck,
+  Plus,
+  Trash2,
 } from "lucide-react";
 import { formatRupiah } from "@/lib/utils";
 import type { AdminTabKey } from "../../AdminSidebarNav";
 
 interface BranchConfig {
+  id: string;
   name: string;
   code: string;
   address: string;
@@ -34,57 +37,15 @@ interface BranchConfig {
   wasteSavedKg: number;
 }
 
-const INITIAL_BRANCHES: BranchConfig[] = [
-  {
-    name: "Nokoribite Bakery - Sudirman",
-    code: "SDR-001",
-    address: "Jl. Jenderal Sudirman No. 45, Jakarta Pusat",
-    cutoff: "21:00",
-    isActive: true,
-    itemsToday: 18,
-    qcPassedCount: 5,
-    status: "Disortir Tepat Waktu (Lolos 5 Foto QC)",
-    statusColor: "text-emerald-800 bg-emerald-50 border border-emerald-200",
-    qrisRevenue: 3400000,
-    cashRevenue: 800000,
-    wasteSavedKg: 14.5,
-  },
-  {
-    name: "Nokoribite Supermarket - Kemang",
-    code: "KMG-002",
-    address: "Jl. Kemang Raya No. 12, Jakarta Selatan",
-    cutoff: "21:00",
-    isActive: true,
-    itemsToday: 12,
-    qcPassedCount: 5,
-    status: "Disortir Tepat Waktu (Lolos 5 Foto QC)",
-    statusColor: "text-emerald-800 bg-emerald-50 border border-emerald-200",
-    qrisRevenue: 2800000,
-    cashRevenue: 1000000,
-    wasteSavedKg: 12.0,
-  },
-  {
-    name: "Nokoribite Fresh - Pondok Indah",
-    code: "PDI-003",
-    address: "Jl. Metro Pondok Indah Kav. 3, Jakarta Selatan",
-    cutoff: "21:00",
-    isActive: true,
-    itemsToday: 6,
-    qcPassedCount: 4,
-    status: "Sortir Mendekati Cut-off",
-    statusColor: "text-amber-800 bg-amber-50 border border-amber-200",
-    qrisRevenue: 1000000,
-    cashRevenue: 400000,
-    wasteSavedKg: 5.2,
-  },
-];
-
 function AdminOverviewContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const activeSection = (searchParams.get("tab") as AdminTabKey | null) ?? "overview";
 
-  const [branches, setBranches] = useState<BranchConfig[]>(INITIAL_BRANCHES);
+  const [branches, setBranches] = useState<BranchConfig[]>([]);
+  const [newBranchName, setNewBranchName] = useState("");
+  const [newBranchCode, setNewBranchCode] = useState("");
+  const [newBranchAddress, setNewBranchAddress] = useState("");
   const [toastMsg, setToastMsg] = useState<string | null>(null);
   const [settlementRequested, setSettlementRequested] = useState(false);
   const [replyText, setReplyText] = useState("");
@@ -97,20 +58,85 @@ function AdminOverviewContent() {
     setTimeout(() => setToastMsg(null), 3000);
   };
 
+  const loadBranches = useCallback(async () => {
+    try {
+      const res = await fetch("/api/admin/stores");
+      const data = await res.json();
+      if (res.ok && data.success) {
+        setBranches(data.branches || []);
+      }
+    } catch {
+      // Abaikan gangguan jaringan sementara
+    }
+  }, []);
+
+  useEffect(() => {
+    Promise.resolve().then(() => loadBranches());
+  }, [loadBranches]);
+
   const setSection = (key: AdminTabKey) => {
     router.push(key === "overview" ? "/admin/overview" : `/admin/overview?tab=${key}`);
   };
 
-  const handleCutoffChange = (code: string, newCutoff: string) => {
+  const handleCutoffChange = async (id: string, newCutoff: string) => {
     setBranches((prev) =>
-      prev.map((b) => (b.code === code ? { ...b, cutoff: newCutoff } : b))
+      prev.map((b) => (b.id === id ? { ...b, cutoff: newCutoff } : b))
     );
+    await fetch(`/api/admin/stores/${id}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ cutoff: newCutoff }),
+    });
   };
 
-  const handleToggleBranch = (code: string) => {
+  const handleToggleBranch = async (id: string, currentActive: boolean) => {
     setBranches((prev) =>
-      prev.map((b) => (b.code === code ? { ...b, isActive: !b.isActive } : b))
+      prev.map((b) => (b.id === id ? { ...b, isActive: !currentActive } : b))
     );
+    const res = await fetch(`/api/admin/stores/${id}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ isActive: !currentActive }),
+    });
+    if (res.ok) {
+      showToast(`Status cabang diperbarui ke ${!currentActive ? "Aktif" : "Nonaktif"}.`);
+    }
+  };
+
+  const handleAddBranch = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const res = await fetch("/api/admin/stores", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        storeName: newBranchName,
+        branchCode: newBranchCode,
+        address: newBranchAddress,
+        h1CutoffTime: "21:00",
+      }),
+    });
+    const data = await res.json();
+    if (!res.ok || !data.success) {
+      showToast(data.error || "Gagal menambah cabang.");
+      return;
+    }
+    setNewBranchName("");
+    setNewBranchCode("");
+    setNewBranchAddress("");
+    showToast("Cabang gerai baru berhasil ditambahkan ke PostgreSQL.");
+    await loadBranches();
+  };
+
+  const handleDeleteBranch = async (id: string, name: string) => {
+    if (!window.confirm(`Hapus cabang "${name}"?`)) return;
+    const res = await fetch(`/api/admin/stores/${id}`, { method: "DELETE" });
+    const data = await res.json();
+    if (!res.ok || !data.success) {
+      showToast(data.error || "Gagal menghapus cabang.");
+      return;
+    }
+    showToast(`Cabang ${name} dihapus.`);
+    await loadBranches();
   };
 
   const totalQris = branches.reduce((acc, b) => acc + b.qrisRevenue, 0);
@@ -286,10 +312,50 @@ function AdminOverviewContent() {
             </button>
           </div>
 
+          <form
+            onSubmit={handleAddBranch}
+            className="p-4 bg-slate-50 border border-neutral-4 grid grid-cols-1 md:grid-cols-4 gap-3 text-xs"
+          >
+            <input
+              type="text"
+              required
+              minLength={3}
+              value={newBranchName}
+              onChange={(e) => setNewBranchName(e.target.value)}
+              placeholder="Nama Gerai Baru"
+              className="px-3 py-2 bg-white border border-neutral-4 text-[#00262B]"
+            />
+            <input
+              type="text"
+              required
+              minLength={2}
+              value={newBranchCode}
+              onChange={(e) => setNewBranchCode(e.target.value)}
+              placeholder="Kode Cabang (mis. KNG-03)"
+              className="px-3 py-2 bg-white border border-neutral-4 text-[#00262B] font-mono"
+            />
+            <input
+              type="text"
+              required
+              minLength={5}
+              value={newBranchAddress}
+              onChange={(e) => setNewBranchAddress(e.target.value)}
+              placeholder="Alamat Lengkap Gerai"
+              className="px-3 py-2 bg-white border border-neutral-4 text-[#00262B]"
+            />
+            <button
+              type="submit"
+              className="px-4 py-2 bg-[#00262B] text-[#ABFFAE] font-bold flex items-center justify-center gap-1.5 cursor-pointer"
+            >
+              <Plus className="w-4 h-4" />
+              <span>Tambah Cabang</span>
+            </button>
+          </form>
+
           <div className="space-y-4">
             {branches.map((b) => (
               <div
-                key={b.code}
+                key={b.id}
                 className="p-4 bg-slate-50 border border-neutral-4 rounded-none flex flex-col md:flex-row md:items-center justify-between gap-4"
               >
                 <div className="space-y-1">
@@ -302,13 +368,13 @@ function AdminOverviewContent() {
                   <p className="text-xs text-slate-500">{b.address}</p>
                 </div>
 
-                <div className="flex flex-wrap items-center gap-4">
+                <div className="flex flex-wrap items-center gap-3">
                   <label className="flex items-center gap-2 text-xs">
                     <Clock className="w-4 h-4 text-slate-500" />
                     <span className="font-semibold text-slate-700">Cut-Off:</span>
                     <select
                       value={b.cutoff}
-                      onChange={(e) => handleCutoffChange(b.code, e.target.value)}
+                      onChange={(e) => handleCutoffChange(b.id, e.target.value)}
                       className="h-9 px-3 bg-white border border-neutral-4 rounded-none text-xs font-bold text-[#00262B]"
                     >
                       <option value="20:00">20:00 WIB</option>
@@ -320,14 +386,23 @@ function AdminOverviewContent() {
 
                   <button
                     type="button"
-                    onClick={() => handleToggleBranch(b.code)}
-                    className={`px-3.5 py-2 text-xs font-bold border rounded-none transition ${
+                    onClick={() => handleToggleBranch(b.id, b.isActive)}
+                    className={`px-3.5 py-2 text-xs font-bold border rounded-none transition cursor-pointer ${
                       b.isActive
                         ? "bg-[#ABFFAE] text-[#00262B] border-emerald-400 hover:bg-[#89CC8B]"
                         : "bg-rose-50 text-rose-700 border-rose-300 hover:bg-rose-100"
                     }`}
                   >
                     {b.isActive ? "Gerai Aktif" : "Gerai Nonaktif"}
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => handleDeleteBranch(b.id, b.name)}
+                    title="Hapus cabang"
+                    className="p-2 bg-white border border-neutral-4 text-rose-700 hover:bg-rose-50 cursor-pointer"
+                  >
+                    <Trash2 className="w-4 h-4" />
                   </button>
                 </div>
               </div>
